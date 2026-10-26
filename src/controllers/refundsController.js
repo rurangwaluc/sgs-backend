@@ -82,6 +82,10 @@ async function createRefund(request, reply) {
       });
     }
 
+    if (e.code === "INSUFFICIENT_FUNDS") {
+      return reply.status(409).send({ error: e.message, code: e.code });
+    }
+
     if (e.code === "BAD_ITEMS") {
       return reply.status(400).send({
         error: e.message,

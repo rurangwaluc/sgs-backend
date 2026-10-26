@@ -220,18 +220,12 @@ async function decideRequest({
   }
 
   return db.transaction(async (tx) => {
-    const reqRows = await tx
-      .select()
-      .from(inventoryAdjustmentRequests)
-      .where(
-        and(
-          eq(inventoryAdjustmentRequests.id, parsedRequestId),
-          eq(inventoryAdjustmentRequests.locationId, parsedLocationId),
-        ),
-      )
-      .limit(1);
-
-    const reqRow = reqRows[0];
+    const lockedRequest = await tx.execute(sql`
+      SELECT * FROM inventory_adjustment_requests
+      WHERE id = ${parsedRequestId} AND location_id = ${parsedLocationId}
+      FOR UPDATE
+    `);
+    const reqRow = (lockedRequest.rows || lockedRequest || [])[0];
 
     if (!reqRow) {
       const err = new Error("Request not found");
@@ -249,36 +243,37 @@ async function decideRequest({
       normalizedDecision === "APPROVE" ? "APPROVED" : "DECLINED";
 
     if (normalizedDecision === "APPROVE") {
-      const balanceRows = await tx
-        .select({
-          id: inventoryBalances.id,
-          qtyOnHand: inventoryBalances.qtyOnHand,
-        })
-        .from(inventoryBalances)
-        .where(
-          and(
-            eq(inventoryBalances.locationId, parsedLocationId),
-            eq(inventoryBalances.productId, reqRow.productId),
-          ),
-        )
-        .limit(1);
-
-      const balance = balanceRows[0];
-
-      if (balance) {
-        await tx
-          .update(inventoryBalances)
-          .set({
-            qtyOnHand:
-              Number(balance.qtyOnHand || 0) + Number(reqRow.qtyChange || 0),
-            updatedAt: new Date(),
-          })
-          .where(eq(inventoryBalances.id, balance.id));
-      } else {
+      const qtyChange = Number(reqRow.qty_change ?? reqRow.qtyChange);
+      if (!Number.isFinite(qtyChange) || qtyChange === 0) {
+        const err = new Error("Invalid stock adjustment quantity");
+        err.code = "BAD_QTY_CHANGE";
+        throw err;
+      }
+      // Lock an existing balance and update arithmetically to avoid lost updates.
+      const updatedBalance = await tx.execute(sql`
+        UPDATE inventory_balances
+        SET qty_on_hand = qty_on_hand + ${qtyChange}, updated_at = now()
+        WHERE location_id = ${parsedLocationId}
+          AND product_id = ${reqRow.product_id ?? reqRow.productId}
+          AND qty_on_hand + ${qtyChange} >= 0
+        RETURNING id
+      `);
+      if (!(updatedBalance.rows || updatedBalance || []).length) {
+        const existing = await tx.execute(sql`
+          SELECT id FROM inventory_balances
+          WHERE location_id = ${parsedLocationId}
+            AND product_id = ${reqRow.product_id ?? reqRow.productId}
+          FOR UPDATE
+        `);
+        if ((existing.rows || existing || []).length || qtyChange < 0) {
+          const err = new Error("Insufficient stock for this adjustment");
+          err.code = "INSUFFICIENT_STOCK";
+          throw err;
+        }
         await tx.insert(inventoryBalances).values({
           locationId: parsedLocationId,
-          productId: reqRow.productId,
-          qtyOnHand: Number(reqRow.qtyChange || 0),
+          productId: reqRow.product_id ?? reqRow.productId,
+          qtyOnHand: qtyChange,
           updatedAt: new Date(),
         });
       }

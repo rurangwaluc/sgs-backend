@@ -82,6 +82,8 @@ async function createRefund({
   items,
 }) {
   return db.transaction(async (tx) => {
+    // Serialize refunds for the same sale, including concurrent requests.
+    await tx.execute(sql`SELECT id FROM sales WHERE id = ${saleId} AND location_id = ${locationId} FOR UPDATE`);
     const [sale] = await tx
       .select()
       .from(sales)
@@ -161,11 +163,35 @@ async function createRefund({
     }
 
     const map = new Map(saleItemRows.map((si) => [Number(si.id), si]));
+    const requestedByItem = new Map();
     for (const p of plan) {
       if (!map.has(p.saleItemId)) {
         const err = new Error("Sale item not found on this sale");
         err.code = "BAD_ITEMS";
         err.debug = { saleItemId: p.saleItemId };
+        throw err;
+      }
+      if (!Number.isInteger(p.qty) || p.qty <= 0) {
+        const err = new Error("Refund quantity must be a positive whole number");
+        err.code = "BAD_ITEMS";
+        throw err;
+      }
+      requestedByItem.set(p.saleItemId, (requestedByItem.get(p.saleItemId) || 0) + p.qty);
+    }
+
+    const previous = await tx.execute(sql`
+      SELECT ri.sale_item_id AS id, COALESCE(SUM(ri.qty), 0)::int AS qty
+      FROM refund_items ri JOIN refunds r ON r.id = ri.refund_id
+      WHERE r.sale_id = ${saleId}
+      GROUP BY ri.sale_item_id
+    `);
+    const previousByItem = new Map(rowsOf(previous).map((r) => [Number(r.id), Number(r.qty)]));
+    for (const [itemId, qty] of requestedByItem) {
+      const sold = Number(map.get(itemId).qty);
+      if (qty + (previousByItem.get(itemId) || 0) > sold) {
+        const err = new Error("Refund quantity exceeds remaining sold quantity");
+        err.code = "BAD_ITEMS";
+        err.debug = { saleItemId: itemId };
         throw err;
       }
     }
