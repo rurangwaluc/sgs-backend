@@ -520,6 +520,7 @@ async function decideExpenseRequest(input = {}, actor = {}) {
       note: locked.note,
       attachments: Array.isArray(locked.attachments) ? locked.attachments : [],
       allowMissingCashSession: true,
+      transaction: tx,
     });
 
     const approvedRes = await tx.execute(sql`

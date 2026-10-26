@@ -388,8 +388,9 @@ async function createExpense({
   note,
   attachments = [],
   allowMissingCashSession = false,
+  transaction = null,
 }) {
-  return db.transaction(async (tx) => {
+  const perform = async (tx) => {
     const locId = toInt(locationId, null);
     const actorId = toInt(actorUserId, null);
     const safeAmount = toInt(amount, 0);
@@ -434,6 +435,9 @@ async function createExpense({
       method: safeMethod,
       allowMissingCashSession: allowMissingCashSession === true,
     });
+
+    const methodLockKey = { CASH: 1, BANK: 2, MOMO: 3, CARD: 4, OTHER: 5 }[safeMethod];
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${locId}, ${methodLockKey})`);
 
     const availableBalanceBeforeExpense = await ensureEnoughExpenseMoneyByMethod(
       tx,
@@ -529,7 +533,8 @@ async function createExpense({
       ledgerEntryId: Number(ledgerEntry.id),
       attachmentCount: safeAttachments.length,
     });
-  });
+    };
+  return transaction ? perform(transaction) : db.transaction(perform);
 }
 
 async function voidExpense({

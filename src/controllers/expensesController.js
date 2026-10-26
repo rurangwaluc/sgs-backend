@@ -105,7 +105,7 @@ async function createExpense(request, reply) {
   }
 
   try {
-    if (!isAdminLike(role)) {
+    if (!isOwner(role)) {
       const expenseRequest = await expenseRequestsService.createExpenseRequest(
         {
           locationId: effectiveLocationId,
