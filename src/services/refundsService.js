@@ -1,6 +1,7 @@
 "use strict";
 
 const { db } = require("../config/db");
+const { assertAvailable } = require("./financialBalanceGuard");
 const notificationService = require("./notificationService");
 const { refunds } = require("../db/schema/refunds.schema");
 const { refundItems } = require("../db/schema/refund_items.schema");
@@ -221,6 +222,7 @@ async function createRefund({
       .set({ totalAmount: computedTotal })
       .where(eq(refunds.id, Number(refund.id)));
 
+    await assertAvailable(tx, { locationId, method: m, amount: computedTotal });
     await tx.insert(cashLedger).values({
       locationId,
       cashierId: userId,

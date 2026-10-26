@@ -1,6 +1,7 @@
 "use strict";
 
 const { db } = require("../config/db");
+const { assertAvailable } = require("./financialBalanceGuard");
 const { sql } = require("drizzle-orm");
 
 const LOAN_STATUSES = {
@@ -222,6 +223,7 @@ async function ensureEnoughBusinessMoneyByMethod(
   requestedAmount,
 ) {
   const amount = requirePositiveInt(requestedAmount, "amount");
+  await assertAvailable(tx, { locationId, method, amount });
 
   const available = await getAvailableBusinessMoneyByMethod(
     tx,

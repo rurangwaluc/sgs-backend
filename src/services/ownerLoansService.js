@@ -3,6 +3,7 @@
 const { and, desc, eq, ilike, or, sql, gte, lte } = require("drizzle-orm");
 
 const { db } = require("../config/db");
+const { assertAvailable } = require("./financialBalanceGuard");
 const AUDIT = require("../audit/actions");
 const { safeLogAudit } = require("./auditService");
 
@@ -281,6 +282,7 @@ async function assertEnoughAvailableBalance({
   tx = db,
 }) {
   const requestedAmount = moneyInt(amount);
+  await assertAvailable(tx, { locationId, method, amount: requestedAmount });
   const availableBalance = await getAvailableBalanceForLocationMethod({
     locationId,
     method,
@@ -315,21 +317,17 @@ async function createCashLedgerEntryIfPossible({
   note,
   reference,
 }) {
-  if (!cashLedger) return;
+  if (!cashLedger) throw new Error("Cash ledger is unavailable");
 
   const cashierId = actorUser?.id ? Number(actorUser.id) : null;
   if (!cashierId) {
-    console.error("OWNER LOAN CASH LEDGER INSERT SKIPPED: missing cashierId", {
-      locationId,
-      amount,
-      direction,
-      method,
-    });
-    return;
+    throw new Error("Owner loan must have an authenticated ledger actor");
   }
 
-  try {
-    await tx.insert(cashLedger).values({
+  if (String(direction).toUpperCase() === "OUT") {
+    await assertAvailable(tx, { locationId, method, amount });
+  }
+  await tx.insert(cashLedger).values({
       locationId: Number(locationId),
       cashierId,
       cashSessionId: null,
@@ -348,15 +346,6 @@ async function createCashLedgerEntryIfPossible({
       note: cleanStr(note),
       createdAt: new Date(),
     });
-  } catch (error) {
-    console.error("OWNER LOAN CASH LEDGER INSERT FAILED", {
-      locationId,
-      amount,
-      direction,
-      method,
-      error: error?.message || error,
-    });
-  }
 }
 
 async function listOwnerLoans({

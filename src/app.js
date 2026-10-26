@@ -75,6 +75,7 @@ const { paymentsReadRoutes } = require("./routes/payments.read.routes");
 const { cashRoutes } = require("./routes/cash.routes");
 const { cashSessionsRoutes } = require("./routes/cashSessions.routes");
 const { cashbookRoutes } = require("./routes/cashbook.routes");
+const { moneyTransfersRoutes } = require("./routes/moneyTransfers.routes");
 const { expensesRoutes } = require("./routes/expenses.routes");
 const { cashReconcileRoutes } = require("./routes/cashReconcile.routes");
 
@@ -224,6 +225,7 @@ function buildApp() {
   app.register(cashRoutes);
   app.register(cashSessionsRoutes, { prefix: "/cash-sessions" });
   app.register(cashbookRoutes, { prefix: "/cashbook" });
+  app.register(moneyTransfersRoutes);
   app.register(expensesRoutes);
   app.register(cashReconcileRoutes, { prefix: "/" });
 

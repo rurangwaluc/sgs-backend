@@ -1,6 +1,7 @@
 "use strict";
 
 const { db } = require("../config/db");
+const { assertAvailable } = require("./financialBalanceGuard");
 const { cashLedger } = require("../db/schema/cash_ledger.schema");
 const { sql } = require("drizzle-orm");
 const { logAudit } = require("./auditService");
@@ -22,7 +23,9 @@ async function createCashTx({
     type === "PETTY_CASH_OUT" || type === "VERSEMENT" ? "OUT" : "IN";
   const m = method || (type === "VERSEMENT" ? "BANK" : "CASH");
 
-  const [row] = await db
+  const row = await db.transaction(async (tx) => {
+    if (direction === "OUT") await assertAvailable(tx, { locationId, method: m, amount });
+    const [created] = await tx
     .insert(cashLedger)
     .values({
       locationId,
@@ -42,6 +45,8 @@ async function createCashTx({
       createdAt: new Date(),
     })
     .returning();
+    return created;
+  });
 
   await logAudit({
     userId: cashierId,
