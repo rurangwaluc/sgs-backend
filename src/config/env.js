@@ -6,7 +6,7 @@ const dotenv = require("dotenv");
 
 dotenv.config({
   path: path.resolve(process.cwd(), ".env"),
-  override: true,
+  override: process.env.BCS_TEST_MODE !== '1',
 });
 
 function required(name, v) {
