@@ -303,6 +303,7 @@ async function createExpenseRequest(input = {}, actor = {}) {
   await notificationService.notifyRoles({
     locationId,
     roles: ["owner"],
+    allBranchOwners: true,
     actorUserId: safeActor.userId,
     type: "EXPENSE_REQUEST_CREATED",
     title: "Expense request needs approval",

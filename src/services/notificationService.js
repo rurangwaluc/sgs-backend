@@ -220,7 +220,28 @@ async function notifyRoles({
   entity = null,
   entityId = null,
   tx = null,
+  allBranchOwners = false,
 }) {
+  if (allBranchOwners) {
+    const permitted = (roles || []).map((role) => String(role).trim().toLowerCase());
+    if (permitted.length !== 1 || permitted[0] !== "owner") {
+      throw new Error("Cross-branch notifications must target owners only");
+    }
+    const q = tx || db;
+    const recipients = await q.select({ id: users.id, locationId: users.locationId })
+      .from(users).where(and(eq(users.role, "owner"), eq(users.isActive, true)));
+    const origin = toInt(locationId, null);
+    const notificationsSent = [];
+    for (const owner of recipients) {
+      notificationsSent.push(await createNotification({
+        locationId: toInt(owner.locationId, null) || origin,
+        recipientUserId: owner.id, actorUserId, type, title,
+        body: `${body || ""} / Requested from branch #${origin}`,
+        priority, entity, entityId, tx,
+      }));
+    }
+    return notificationsSent;
+  }
   const targets = await getUsersByRoles({
     locationId,
     roles,
