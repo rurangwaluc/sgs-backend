@@ -589,6 +589,7 @@ async function voidExpense({
       FROM expenses e
       WHERE e.id = ${safeExpenseId}
       LIMIT 1
+      FOR UPDATE OF e
     `);
 
     const foundRows = rowsOf(foundRes);

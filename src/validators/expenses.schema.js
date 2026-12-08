@@ -95,8 +95,21 @@ const listExpensesQuerySchema = z.object({
   }, z.number().int().min(1).max(200).optional()),
 });
 
+// Validate the two inputs required by the expense void controller.
+// Route params arrive as strings; the financial service accepts only positive IDs.
+const expenseIdParamsSchema = z.object({
+  id: z.coerce.number().int().positive().safe(),
+});
+
+// Matches expenses.void_reason varchar(200) and service's minimum 3 characters.
+const voidExpenseSchema = z.object({
+  reason: z.string().trim().min(3).max(200),
+});
+
 module.exports = {
   createExpenseSchema,
+  voidExpenseSchema,
+  expenseIdParamsSchema,
   listExpensesQuerySchema,
   expenseMethodEnum,
   expenseStatusEnum,
