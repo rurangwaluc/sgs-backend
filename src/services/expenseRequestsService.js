@@ -237,7 +237,35 @@ async function createExpenseRequest(input = {}, actor = {}) {
   const note = cleanText(input.note, 200);
   const attachments = normalizeAttachments(input.attachments);
 
-  const inserted = await db.execute(sql`
+  const created = await db.transaction(async (tx) => {
+    // Match the posting path's per-branch/per-method advisory lock.
+    const methodLockKey = { CASH: 1, BANK: 2, MOMO: 3, CARD: 4, OTHER: 5 }[method];
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${locationId}, ${methodLockKey})`);
+
+    // Fail closed before creating a request or notifying the Owner.
+    // No deduction is made here: money moves only after Owner approval.
+    const balanceResult = await tx.execute(sql`
+      SELECT COALESCE(SUM(
+        CASE
+          WHEN direction = 'IN' THEN amount
+          WHEN direction = 'OUT' THEN -amount
+          ELSE 0
+        END
+      ), 0)::bigint AS balance
+      FROM cash_ledger
+      WHERE location_id = ${locationId} AND method = ${method}
+    `);
+    const available = Math.max(0, Number(firstRow(balanceResult)?.balance ?? 0));
+    if (!Number.isSafeInteger(available) || available < amount) {
+      const error = new Error(
+        `Insufficient ${method} balance. Available: ${available.toLocaleString()} RWF. ` +
+        `Requested: ${amount.toLocaleString()} RWF. Expense request was not created.`,
+      );
+      error.code = "INSUFFICIENT_FUNDS";
+      throw error;
+    }
+
+    const inserted = await tx.execute(sql`
     INSERT INTO expense_requests (
       location_id,
       requested_by_user_id,
@@ -271,9 +299,9 @@ async function createExpenseRequest(input = {}, actor = {}) {
     RETURNING *
   `);
 
-  const created = mapRequestRow(firstRow(inserted));
+    const created = mapRequestRow(firstRow(inserted));
 
-  await db.execute(sql`
+    await tx.execute(sql`
     INSERT INTO audit_logs (
       location_id,
       user_id,
@@ -299,6 +327,8 @@ async function createExpenseRequest(input = {}, actor = {}) {
       })}::jsonb
     )
   `);
+    return created;
+  });
 
   await notificationService.notifyRoles({
     locationId,
